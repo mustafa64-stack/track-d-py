@@ -86,7 +86,6 @@ def generate_with_retry(
             except Exception as error:
                 last_error = error
                 print(f"Gemini call to {model_to_use} failed: {error}")
-                break  # try next model on error
 
     raise RuntimeError(
         "Could not generate Gemini response across available models. "
@@ -250,7 +249,7 @@ def generate_quiz_questions(
         or not study_material.strip()
     ):
         raise ValueError(
-            "Study material empty hai. Pehle PDF upload aur process karo."
+            "Study material is empty. Please upload and process a document first."
         )
 
     try:
@@ -323,13 +322,13 @@ Return JSON in exactly this structure:
         data = json.loads(response_text)
 
         if not isinstance(data, dict):
-            raise ValueError("AI response JSON object nahi hai.")
+            raise ValueError("AI response is not a valid JSON object.")
 
         generated_questions = data.get("questions")
 
         if not isinstance(generated_questions, list):
             raise ValueError(
-                "AI response mein questions ki list nahi mili."
+                "AI response did not include a 'questions' list."
             )
 
         valid_questions = []
@@ -373,13 +372,13 @@ def check_gemini_configuration():
     if not api_key:
         return {
             "configured": False,
-            "message": "GEMINI_API_KEY .env file mein nahi mili."
+            "message": "GEMINI_API_KEY was not found in the .env file."
         }
 
     return {
         "configured": True,
         "message": (
-            "API key environment mein mili. "
-            "Actual model availability aur quota abhi verify nahi hue."
+            "API key found in environment. "
+            "Model availability and quota have not been verified yet."
         )
     }

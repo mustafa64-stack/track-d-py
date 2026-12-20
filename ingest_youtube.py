@@ -14,11 +14,22 @@ from config import (
 
 import re
 
-supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
-client = genai.Client(
-    api_key=GEMINI_API_KEY,
-    http_options=types.HttpOptions(timeout=60000)
-)
+DEMO_VIDEO_ID = "fD1544bM_c4"
+
+
+def _get_supabase_client() -> Client:
+    if not SUPABASE_URL or not SUPABASE_KEY:
+        raise RuntimeError("SUPABASE_URL and SUPABASE_KEY must be set.")
+    return create_client(SUPABASE_URL, SUPABASE_KEY)
+
+
+def _get_gemini_client():
+    if not GEMINI_API_KEY:
+        raise RuntimeError("GEMINI_API_KEY must be set.")
+    return genai.Client(
+        api_key=GEMINI_API_KEY,
+        http_options=types.HttpOptions(timeout=60000)
+    )
 
 def extract_video_id(url_or_id: str) -> str:
     """Extract YouTube 11-char video ID from various URL formats or raw ID."""
@@ -46,20 +57,22 @@ DEMO_LECTURE_TRANSCRIPT = [
     {"start": 345.0, "duration": 45.0, "text": "In thin films, interference between rays reflected from top and bottom surfaces produces vibrant fringes, as seen in soap bubbles and anti-reflection optical lens coatings."}
 ]
 
-def ingest_video(video_id="fD1544bM_c4", title=None, topic_id=None):
+def ingest_video(
+    video_id=DEMO_VIDEO_ID,
+    title=None,
+    topic_id=None,
+    allow_demo_fallback=False,
+):
     """
     Downloads transcript, slices it into 30-45s chunks with timestamps,
     and uploads vectors to Supabase with deep-link URLs.
     """
+    supabase = _get_supabase_client()
+    client = _get_gemini_client()
+
     clean_vid = extract_video_id(video_id)
     source_id = f"yt_{clean_vid}"
     video_title = title or "Optics Lecture: Reflection and Wave Optics"
-    print(f"Registering video {clean_vid} in Supabase...")
-    supabase.table("sources").upsert({
-        "id": source_id,
-        "title": video_title,
-        "modality": "youtube"
-    }).execute()
 
     transcript_items = []
     source_type = "Live YouTube Transcript"
@@ -68,9 +81,24 @@ def ingest_video(video_id="fD1544bM_c4", title=None, topic_id=None):
         transcript_items = YouTubeTranscriptApi().fetch(clean_vid).to_raw_data()
         print(f"Got {len(transcript_items)} lines from YouTube.")
     except Exception as err:
-        print(f"Live fetch unavailable ({err}), using lecture curriculum transcript fallback.")
-        transcript_items = DEMO_LECTURE_TRANSCRIPT
-        source_type = "Course Curriculum Transcript"
+        if clean_vid == DEMO_VIDEO_ID or allow_demo_fallback:
+            print(f"Live fetch unavailable ({err}), using demo lecture transcript fallback.")
+            transcript_items = DEMO_LECTURE_TRANSCRIPT
+            source_type = "Demo Lecture Transcript"
+        else:
+            raise RuntimeError(
+                f"Could not fetch live YouTube transcript for video '{clean_vid}': {err}"
+            ) from err
+
+    if not transcript_items:
+        raise RuntimeError(f"No transcript segments available for video '{clean_vid}'.")
+
+    print(f"Registering video {clean_vid} in Supabase...")
+    supabase.table("sources").upsert({
+        "id": source_id,
+        "title": video_title,
+        "modality": "youtube"
+    }).execute()
 
     chunk_text = ""
     start_time = transcript_items[0]['start']

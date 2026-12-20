@@ -13,23 +13,23 @@ load_dotenv()
 
 from google.genai import types
 
-API_KEY = os.getenv("GEMINI_API_KEY")
-
-if not API_KEY:
-    raise RuntimeError(
-        "GEMINI_API_KEY was not found. Check your .env file."
-    )
-
-client = genai.Client(
-    api_key=API_KEY,
-    http_options=types.HttpOptions(timeout=60000)
-)
-
 MODEL = os.getenv("GEMINI_FLASH_MODEL", "gemini-flash-lite-latest")
 
 PROMPT_PATH = (
     Path(__file__).parent / "question_verification_prompt.txt"
 )
+
+
+def _get_client():
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError(
+            "GEMINI_API_KEY was not found. Check your .env file."
+        )
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(timeout=60000)
+    )
 
 
 def verify_question(
@@ -82,6 +82,7 @@ ADDITIONAL REQUIREMENTS:
 - expected_answer must contain your independently derived answer.
 """
 
+    client = _get_client()
     response = None
 
     # Retry temporary API failures

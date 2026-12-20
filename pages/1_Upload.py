@@ -1,10 +1,16 @@
 
+import json
 import sys
 import io
 import re
 from pathlib import Path
 from datetime import datetime
-from pptx import Presentation
+
+try:
+    from pptx import Presentation
+except ImportError:
+    Presentation = None
+
 try:
     from docx import Document
 except ImportError:
@@ -45,75 +51,48 @@ st.set_page_config(
 init_session_state()
 
 
-# --------------------------------------------------
-# 3. Initialize uploaded materials
-# --------------------------------------------------
+def _load_topic_tree_map():
+    """Load valid topic_id mappings from topic_tree.json to satisfy Supabase FK constraints."""
+    tree_path = ROOT_DIR / "topic_tree.json"
+    name_to_id = {}
+    if tree_path.exists():
+        try:
+            with open(tree_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            for item in data.get("topics", []):
+                tid = item.get("topic_id") or item.get("id")
+                name = item.get("name")
+                if tid and name:
+                    name_to_id[name] = tid
+        except Exception as err:
+            print("Topic tree load warning:", err)
+    return name_to_id
 
-if "uploaded_materials" not in st.session_state:
-    st.session_state["uploaded_materials"] = []
 
-if "sample_materials_initialized" not in st.session_state:
-    st.session_state["uploaded_materials"] = [
-        {
-            "id": "pdf_001",
-            "name": "Physics_of_Light_and_Optics_Textbook.pdf",
-            "size_kb": 8677,
-            "upload_time": "Pre-Ingested",
-            "topic": "Physics of Light and Optics",
-            "tag": "Textbook",
-            "modality": "pdf",
-            "page_count": 50,
-            "extracted_text": "Physics of Light and Optics by Justin Peatross and Michael Ware. Covers electromagnetic phenomena, wave equations, reflection, refraction, polarization, and Fourier optics.",
-            "page_records": [{"page_number": i, "text": f"Chapter content for page {i}"} for i in range(1, 51)],
-            "file_bytes": None,
-            "status": "Indexed in Supabase pgvector"
-        },
-        {
-            "id": "slides_001",
-            "name": "Optics_Lecture_Slides.pptx",
-            "size_kb": 37,
-            "upload_time": "Pre-Ingested",
-            "topic": "Wave Optics",
-            "tag": "Lecture Slides",
-            "modality": "slide",
-            "page_count": 10,
-            "extracted_text": "Lecture 1 to 10 slide cards covering Snell's law, Fermat's principle, Brewster's angle, and Huygens' principle.",
-            "page_records": [{"page_number": i, "text": f"Slide {i} card preview and notes"} for i in range(1, 11)],
-            "file_bytes": None,
-            "status": "Indexed in Supabase pgvector"
-        },
-        {
-            "id": "yt_fD1544bM_c4",
-            "name": "Optics Lecture: Reflection, Snell's Law & Wave Theory (fD1544bM_c4)",
-            "size_kb": 0,
-            "upload_time": "Pre-Ingested",
-            "topic": "Electromagnetic Waves",
-            "tag": "Video Lecture",
-            "modality": "youtube",
-            "video_id": "fD1544bM_c4",
-            "video_url": "https://www.youtube.com/watch?v=fD1544bM_c4",
-            "page_count": 9,
-            "extracted_text": "Timestamped lecture video transcript covering Snell's Law, Total Internal Reflection, Brewster's angle, and Huygens' principle.",
-            "page_records": [
-                {"page_number": 1, "start_sec": 0, "end_sec": 25, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=0s", "text": "[00:00 - 00:25] Welcome to our lecture on Optics. Fundamental nature of light as an electromagnetic wave."},
-                {"page_number": 2, "start_sec": 25, "end_sec": 55, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=25s", "text": "[00:25 - 00:55] In vacuum, electromagnetic waves travel at universal constant c = 3x10^8 m/s."},
-                {"page_number": 3, "start_sec": 55, "end_sec": 90, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=55s", "text": "[00:55 - 01:30] Boundary between dielectric media: simultaneous reflection and refraction."},
-                {"page_number": 4, "start_sec": 90, "end_sec": 125, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=90s", "text": "[01:30 - 02:05] Law of reflection: angle of incidence equals angle of reflection."},
-                {"page_number": 5, "start_sec": 125, "end_sec": 165, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=125s", "text": "[02:05 - 02:45] Snell's Law: n1*sin(theta1) = n2*sin(theta2), where refractive index is n = c/v."},
-                {"page_number": 6, "start_sec": 165, "end_sec": 210, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=165s", "text": "[02:45 - 03:30] Critical angle condition: theta2 becomes 90 degrees."},
-                {"page_number": 7, "start_sec": 210, "end_sec": 250, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=210s", "text": "[03:30 - 04:10] Total Internal Reflection (TIR): all energy reflected back into denser medium, fiber optics principle."},
-                {"page_number": 8, "start_sec": 250, "end_sec": 295, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=250s", "text": "[04:10 - 04:55] Polarization by reflection at Brewster's angle: reflected light is completely linearly polarized."},
-                {"page_number": 9, "start_sec": 295, "end_sec": 345, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=295s", "text": "[04:55 - 05:45] Huygens' Principle: every wavefront point acts as secondary wavelet source."}
-            ],
-            "file_bytes": None,
-            "status": "Deep-Linked & Indexed (9 timestamped chapters in Supabase)"
-        }
-    ]
-    st.session_state["sample_materials_initialized"] = True
+TOPIC_NAME_TO_ID = _load_topic_tree_map()
+
+
+def _set_upload_flash(level: str, message: str):
+    st.session_state["upload_flash"] = (level, message)
+
+
+def _render_upload_flash():
+    flash = st.session_state.pop("upload_flash", None)
+    if not flash:
+        return
+    level, message = flash
+    if level == "success":
+        st.success(message)
+    elif level == "warning":
+        st.warning(message)
+    elif level == "error":
+        st.error(message)
+    else:
+        st.info(message)
 
 
 # --------------------------------------------------
-# 4. Page heading
+# 3. Page heading
 # --------------------------------------------------
 
 st.title("📚 Ingest & Manage Study Material")
@@ -122,6 +101,8 @@ st.caption(
     "Multimodal ingestion for textbooks (PDF), slide decks (PPTX), lecture notes, "
     "and YouTube video lectures with timestamp deep links."
 )
+
+_render_upload_flash()
 
 tab_upload, tab_youtube = st.tabs([
     "📄 Upload Documents (PDF, PPTX, DOCX, TXT)",
@@ -136,7 +117,7 @@ with tab_upload:
 
     uploaded_file = st.file_uploader(
         "Choose a study file",
-        type=["pdf", "pptx", "ppt", "txt", "docx"],
+        type=["pdf", "pptx", "txt", "docx"],
         help="Supported extraction: PDF, TXT, PPTX and DOCX."
     )
 
@@ -259,9 +240,9 @@ with tab_upload:
                 # ------------------------------------------
     
                 elif file_extension == ".pptx":
-    
-                    from pptx import Presentation
-    
+                    if Presentation is None:
+                        raise ImportError("python-pptx is not installed in the environment.")
+
                     status_text.write("Opening PowerPoint presentation...")
     
                     presentation = Presentation(
@@ -332,103 +313,90 @@ with tab_upload:
     
                 elif file_extension == ".docx":
                     if Document is None:
-                        st.error("python-docx is not installed in the environment.")
-                        status = "Failed: python-docx missing"
-                        extracted_text = ""
-                    else:
-                        status_text.write("Reading Word document...")
-                        document = Document(
-                            io.BytesIO(original_file_bytes)
-                        )
-    
+                        raise ImportError("python-docx is not installed in the environment.")
+
+                    status_text.write("Reading Word document...")
+                    document = Document(
+                        io.BytesIO(original_file_bytes)
+                    )
+
                     text_parts = []
-    
+
                     total_items = (
                         len(document.paragraphs)
                         + len(document.tables)
                     )
-    
+
                     total_items = max(total_items, 1)
                     processed_items = 0
-    
+
                     # Extract paragraphs
                     for paragraph in document.paragraphs:
-    
+
                         paragraph_text = paragraph.text.strip()
-    
+
                         if paragraph_text:
                             text_parts.append(paragraph_text)
-    
+
                         processed_items += 1
-    
+
                         progress_bar.progress(
                             min(
                                 int(processed_items / total_items * 100),
                                 100
                             )
                         )
-    
+
                         status_text.write(
                             f"Processing Word content "
                             f"{processed_items} of {total_items}..."
                         )
-    
+
                     # Extract tables
                     for table in document.tables:
-    
+
                         for row in table.rows:
                             cells = [
                                 cell.text.strip()
                                 for cell in row.cells
                             ]
-    
+
                             if any(cells):
                                 text_parts.append(" | ".join(cells))
-    
+
                         processed_items += 1
-    
+
                         progress_bar.progress(
                             min(
                                 int(processed_items / total_items * 100),
                                 100
                             )
                         )
-    
+
                     extracted_text = "\n".join(text_parts)
-    
+
                     # DOCX does not provide reliable page boundaries
                     # through python-docx, so save the text as one section.
                     page_records.append({
                         "page_number": 1,
                         "text": extracted_text
                     })
-    
+
                     page_count = 1
-    
+
                     status = (
                         "Extracted"
                         if extracted_text.strip()
                         else "No text found"
                     )
-    
-                # ------------------------------------------
-                # Old PPT format
-                # ------------------------------------------
-    
-                elif file_extension == ".ppt":
-    
-                    status = "Convert PPT to PPTX"
-    
-                    st.warning(
-                        "This is an older .ppt file. "
-                        "Open it in PowerPoint and use Save As → "
-                        "PowerPoint Presentation (.pptx), then upload it again."
-                    )
-    
+
+                else:
+                    raise ValueError(f"Unsupported file format: {file_extension}")
+
                 # ------------------------------------------
                 # Save file details
                 # ------------------------------------------
-    
+
                 new_doc = {
                     "id": (
                         f"doc_{datetime.now().strftime('%Y%m%d%H%M%S%f')}"
@@ -445,39 +413,34 @@ with tab_upload:
                     "page_count": page_count,
                     "extracted_text": extracted_text,
                     "page_records": page_records,
-    
+
                     # Keep original bytes for supported source viewing
                     "file_bytes": (
                         original_file_bytes
                         if file_extension in [".pdf", ".pptx", ".docx", ".txt"]
                         else None
                     ),
-    
+
                     "status": status
                 }
-    
-                # Avoid adding an unsupported PPT file as a processed document
-                if file_extension != ".ppt":
-                    st.session_state["uploaded_materials"].append(new_doc)
-    
+
+                st.session_state["uploaded_materials"].append(new_doc)
+
                 progress_bar.progress(100)
                 status_text.empty()
-    
+
                 if status == "Extracted":
-                    st.success(
+                    _set_upload_flash(
+                        "success",
                         f"✅ {file_name} processed successfully!"
                     )
-    
                 elif status == "No text found":
-                    st.warning(
-                        "The file was added, but no readable text "
-                        "was extracted. Scanned PDFs and image-only "
-                        "slides may need OCR."
+                    _set_upload_flash(
+                        "warning",
+                        "The file was added, but no readable text was extracted. "
+                        "Scanned PDFs and image-only slides may need OCR."
                     )
-    
-                elif status == "Convert PPT to PPTX":
-                    st.info("Convert the file to PPTX and upload it again.")
-    
+
                 st.rerun()
     
             except ImportError as error:
@@ -517,11 +480,11 @@ with tab_youtube:
             value="Optics Lecture: Reflection, Snell's Law & Wave Theory",
             key="yt_lecture_title"
         )
+    yt_topic_options = list(TOPIC_NAME_TO_ID.keys()) or AVAILABLE_TOPICS
     with col_yt2:
         yt_topic = st.selectbox(
             "Associated Concept / Topic",
-            AVAILABLE_TOPICS,
-            index=AVAILABLE_TOPICS.index("Electromagnetic Waves") if "Electromagnetic Waves" in AVAILABLE_TOPICS else 0,
+            yt_topic_options,
             key="yt_lecture_topic"
         )
 
@@ -535,10 +498,12 @@ with tab_youtube:
         else:
             with st.spinner("🤖 Fetching transcript, generating Gemini embeddings, and indexing into Supabase pgvector..."):
                 try:
+                    if not HAS_YT_INGEST:
+                        raise RuntimeError("YouTube ingestion module is unavailable.")
                     res = ingest_video(
                         video_id=yt_url.strip(),
                         title=yt_title.strip() or "Optics Lecture",
-                        topic_id=yt_topic.lower().replace(" ", "_")
+                        topic_id=TOPIC_NAME_TO_ID.get(yt_topic)
                     )
                     clean_id = res["video_id"]
                     chunks = res.get("chunks", [])
@@ -575,7 +540,10 @@ with tab_youtube:
                     else:
                         st.session_state["uploaded_materials"].append(new_doc)
 
-                    st.success(f"✅ Successfully ingested & indexed {len(chunks)} timestamped chapters for '{res['title']}'! ({res.get('transcript_source', 'Indexed')})")
+                    _set_upload_flash(
+                        "success",
+                        f"✅ Successfully ingested & indexed {len(chunks)} timestamped chapters for '{res['title']}'! ({res.get('transcript_source', 'Indexed')})"
+                    )
                     st.rerun()
                 except Exception as yt_err:
                     st.error(f"Failed to ingest YouTube video: {yt_err}")

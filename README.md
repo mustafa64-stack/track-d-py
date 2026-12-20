@@ -1,100 +1,96 @@
-# 🌟 StudyX — Multimodal AI Study Companion & Adaptive Assessment Engine
-> **Multimodal AI Hackathon 2026 — Track D: Personalized Tutoring & Adaptive Learning**  
-> Built with Gemini 2.5, Supabase pgvector, Bayesian Knowledge Tracing (BKT), and Streamlit.
+# StudyX — Multimodal AI Study Companion & Adaptive Assessment Engine
+
+> Built with Google Gemini (`gemini-flash-lite-latest` & `gemini-embedding-001`), Supabase pgvector, Bayesian Knowledge Tracing (BKT), and Streamlit.
 
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
-[![Streamlit App](https://img.shields.io/badge/Streamlit-1.32%2B-FF4B4B.svg)](https://streamlit.io/)
-[![Gemini 2.5 Flash](https://img.shields.io/badge/LLM-Gemini%202.5%20Flash-4285F4.svg)](https://ai.google.dev/)
+[![Streamlit](https://img.shields.io/badge/Streamlit-1.40%2B-FF4B4B.svg)](https://streamlit.io/)
+[![Gemini](https://img.shields.io/badge/LLM-Gemini%20Flash%20Lite-4285F4.svg)](https://ai.google.dev/)
 [![Supabase pgvector](https://img.shields.io/badge/Database-Supabase%20pgvector-3ECF8E.svg)](https://supabase.com/)
 
 ---
 
-## 💡 Overview & Problem Statement
-Students constantly juggle fragmented course materials across textbooks, slide decks, diagrams, and video lectures. Standard LLM study assistants suffer from two fatal flaws:
-1. **Ungrounded Hallucinations:** They invent answers or cite non-existent textbook pages and lecture timestamps.
-2. **One-Size-Fits-All Quizzing:** They have no internal cognitive model of what the learner actually understands, serving trivial or repetitive questions.
+## Overview
 
-**StudyX** solves this by unifying multimodal course content into an interconnected, **source-grounded knowledge base**, powering:
-1. **Multimodal Grounded AI Tutor:** Direct page-level PDF citations, slide cards, and timestamped YouTube video players with an honest refusal guardrail for out-of-domain questions.
-2. **Adaptive Cognitive Assessment Engine:** Real-time question generation with anti-trivia filtering, two-step LLM cross-verification, and **Bayesian Knowledge Tracing (BKT)** student modeling.
-3. **Transparent Mastery Analytics:** Real-time cognitive mastery curves, streak tracking, and targeted weak-concept revision recommendations.
+Students often work across fragmented course materials—textbooks, lecture slides, diagrams, and video lectures. Standard LLM study assistants frequently hallucinate unsupported facts or serve generic, repetitive quizzes without tracking what a student actually knows.
+
+**StudyX** unifies multimodal course content into a source-grounded knowledge base and pairs it with an adaptive cognitive learner model:
+
+1. **Multimodal Grounded AI Tutor:** Answers questions strictly from retrieved course excerpts with clickable citations (PDF page previews, slide cards, diagram descriptions, and timestamped YouTube links) and an out-of-domain refusal gate.
+2. **Verified Adaptive Assessment Engine:** Generates source-grounded MCQs, filters out table-of-contents trivia, verifies correctness and source support in a second LLM pass, and removes exact/near-duplicate questions.
+3. **Bayesian Knowledge Tracing (BKT) Analytics:** Tracks latent per-topic mastery, adapts recommended quiz difficulty, and highlights weak concepts for targeted review.
 
 ---
 
-## 🏗️ System Architecture
+## System Architecture
 
 ```mermaid
 flowchart TD
     subgraph Ingestion ["1. Multimodal Knowledge Ingestion"]
-        PDF["📄 Textbook PDF (opticsbook.pdf)"] --> Extractor["Multimodal Extractor (PyMuPDF & python-pptx)"]
-        PPT["🖼️ Lecture Slides (pptx)"] --> Extractor
-        YT["🎥 YouTube Lecture (yt_fD1544bM_c4)"] --> YT_Ingest["Transcript Slicer & Timestamp Indexer"]
-        Extractor --> Chunks["76 Multimodal Chunks"]
-        YT_Ingest --> Chunks
-        Chunks --> Embedder["Gemini Embedding (gemini-embedding-001)"]
-        Embedder --> VectorStore[("Supabase pgvector (1000-dim HNSW)")]
+        PDF["Textbook PDF (PyMuPDF)"] --> Extractor["Multimodal Extractor"]
+        PPT["Lecture Slides (python-pptx)"] --> Extractor
+        IMG["Textbook Diagrams (Vision)"] --> Extractor
+        YT["YouTube Lecture Transcripts"] --> YT_Ingest["Timestamp Slicer (~35s chunks)"]
+        Extractor --> Embedder["Gemini Embeddings (gemini-embedding-001, 1000-dim)"]
+        YT_Ingest --> Embedder
+        Embedder --> VectorStore[("Supabase pgvector (HNSW)")]
     end
 
     subgraph Chat ["2. Source-Grounded AI Tutor"]
-        UserQ["Student Query"] --> RAGSearch["Hybrid Vector Search (Top-k Chunks)"]
+        UserQ["Student Query"] --> RAGSearch["Vector Search (match_chunks, threshold >= 0.40)"]
         VectorStore --> RAGSearch
-        RAGSearch --> RefusalGate{"Threshold Check (>0.60 Similarity?)"}
-        RefusalGate -- No --> Refusal["🛡️ Honest Refusal: Flagged as Out-of-Domain"]
-        RefusalGate -- Yes --> GeminiTutor["Gemini 2.5 Flash Tutor Synthesis"]
-        GeminiTutor --> CitedAnswer["Cited Response + Clickable Receipt Chips"]
-        CitedAnswer --> MediaViewer["Source Viewer (Page Image / Slide Card / Timestamped Video Player)"]
+        RAGSearch --> RefusalGate{"Best Similarity >= 0.42?"}
+        RefusalGate -- No --> Refusal["Honest Refusal: Out-of-Domain"]
+        RefusalGate -- Yes --> GeminiTutor["Gemini Flash Lite Tutor Synthesis"]
+        GeminiTutor --> CitedAnswer["Cited Response + Receipt Chips"]
+        CitedAnswer --> MediaViewer["Source Viewer (Page / Slide / Diagram / Video)"]
     end
 
-    subgraph Assessment ["3. Adaptive Assessment & Cognitive BKT"]
-        Scope["Select Topic / Scope"] --> FilterChunks["Substantive Chunk Retriever (Anti-TOC Filter)"]
-        VectorStore --> FilterChunks
-        FilterChunks --> QGen["Question Generator (MCQ / Numerical / Short)"]
-        QGen --> QVer["Two-Step LLM Verifier"]
+    subgraph Assessment ["3. Adaptive Assessment & BKT"]
+        Scope["Select Topic & Difficulty"] --> RetrieveCtx["Retrieve Substantive Chunks"]
+        VectorStore --> RetrieveCtx
+        RetrieveCtx --> QGen["Question Generator"]
+        QGen --> QDedup["Hash & Cosine Deduplication"]
+        QDedup --> QVer["Two-Step LLM Verifier"]
         QVer --> Quiz["Interactive Practice Quiz"]
-        Quiz --> StudentAns["Student Answers Assessment"]
-        StudentAns --> BKT["Bayesian Knowledge Tracing (BKT Engine)"]
-        BKT --> Mastery["Latent Topic Mastery Update (p_L)"]
-        Mastery --> Dash["📊 Analytics Dashboard & Weak Area Alerts"]
+        Quiz --> BKT["BKT Mastery Update (p_L)"]
+        BKT --> Dash["Analytics Dashboard & Weak-Concept Alerts"]
     end
 ```
 
 ---
 
-## 🚀 Key Features & Rubric Alignment
+## Key Features
 
-### 1. Multimodal Knowledge Base & Grounding (20%)
-- **Zero Manual Preprocessing:** Ingests PDF textbooks, PPTX slides, images/diagrams, and YouTube video lectures.
-- **Deep-Link Video Seeking:** YouTube chunks are sliced into 35-second chapters. In-app source receipts embed `st.video` seeking directly to the relevant timestamp (`start_time=sec`).
-- **Honest Refusal Guardrail:** Evaluates semantic similarity thresholds; off-material queries (e.g. *"How do I bake chocolate chip cookies?"*) are cleanly declined without hallucinations.
+### 1. Multimodal Knowledge Base & Grounded Chat
+- **Ingestion Pipelines:** Supports PDF textbooks (`ingest_pdf.py`), PPTX slide decks (`ingest_slides.py`), extracted textbook diagrams (`extract_diagram.py`), YouTube video transcripts (`ingest_youtube.py`), and in-session document uploads (PDF, PPTX, DOCX, TXT) in `pages/1_Upload.py`.
+- **Deep-Link Video Seeking:** YouTube transcripts are chunked into ~35-second segments with `start_sec` / `end_sec` metadata and embedded players seeking directly to the cited timestamp.
+- **Similarity Threshold & Refusal Gate:** `config.py` defines `DEFAULT_SIMILARITY_THRESHOLD = 0.40` for vector retrieval (`match_chunks` in `schema.sql`) and `REFUSAL_SIMILARITY_THRESHOLD = 0.42` for the tutor refusal gate in `retrieval_engine.py`.
 
-### 2. Adaptive Assessment & Verification (15%)
-- **Two-Step Question Verification:** Generates and cross-validates questions using source excerpts.
-- **Strict Anti-TOC Filtering:** Guaranteed zero trivia on table of contents, book layouts, or section titles — testing only true scientific concepts (Snell's law, refractive index, total internal reflection, Brewster's angle, Huygens' principle).
-- **Novelty & Deduplication:** Cosine similarity hashing prevents question repetition across assessment attempts.
+### 2. Two-Step Verified Assessment & Deduplication
+- **Question Generation & Verification:** `question_generator.py` creates structured questions from course excerpts, and `question_verifier.py` independently checks answer correctness and source support.
+- **Deduplication:** `question_deduplicator.py` computes normalized SHA-256 hashes to prevent exact repeats, and `assessment_pipeline.py` additionally checks embedding cosine similarity (`SIMILARITY_THRESHOLD = 0.85`).
+- **Anti-TOC Filtering:** Filters out table-of-contents and frontmatter excerpts before generating quiz questions.
 
-### 3. Personalization & BKT Learner Model (20%)
-- **Bayesian Knowledge Tracing (BKT):** Tracks latent student mastery per topic with standard parameters ($p(L_0) = 0.30$, $p(T) = 0.15$, $p(S) = 0.10$, $p(G) = 0.25$).
-- **Dynamic Difficulty Adaptation:** Recommends Easy ($p < 0.60$), Medium ($0.60 \le p < 0.85$), or Hard ($p \ge 0.85$) challenges based on active student proficiency.
-- **Intake & Diagnostic Flow:** Smooth diagnostic baseline for new students with no previous history.
+### 3. Bayesian Knowledge Tracing (BKT) Learner Model
+- **BKT Parameters (`bkt.py`, `learner_loop.py`):**
+  - Initial mastery: $p(L_0) = 0.30$
+  - Learning rate: $p(T) = 0.15$
+  - Slip probability: $p(S) = 0.10$
+  - Guess probability: $p(G) = 0.20$
+- **Adaptive Difficulty (`difficulty_for`):** Recommends **Easy** ($p < 0.40$), **Medium** ($0.40 \le p < 0.70$), or **Hard** ($p \ge 0.70$) questions per topic.
+- **Mastery Thresholds:** Topics below `0.60` are flagged as weak concepts; topics at or above `0.80` are considered mastered.
 
-### 4. User Experience & Aesthetics (15%)
-- **Glassmorphic Theme:** Dark mode by default with cohesive contrast-safe CSS (`var(--text-color)`, `var(--secondary-background-color)`), responsive cards, and vibrant WCAG-accessible indicators.
-- **Streamlit Material Symbols Integration:** Flawless icon rendering for expanders, upload controls, and navigation buttons without font ligature clipping.
-- **Interactive Multi-Page Portal:**
-  - `app.py`: Overview portal, active streak, and learning snapshot.
-  - `pages/1_Upload.py`: Document upload & YouTube lecture ingestion with embedded player preview.
-  - `pages/2_Chat.py`: AI Tutor with citation chips and multimedia source receipt viewer.
-  - `pages/3_Quiz.py`: Adaptive practice assessments with instant BKT feedback.
-  - `pages/4_Dashboard.py`: Cognitive learning curve graphs and weak-concept revision alerts.
-  - `pages/5_Knowledge_Base.py`: 38-topic concept hierarchy and interactive chunk explorer.
-
-### 5. System Evaluation & Benchmarking (15%)
-- **Simulated Learning Curves:** Verified student simulations across Weak (0.25), Average (0.50), and Strong (0.75) profiles showing empirical mastery gains over 5 sessions (`simulation_chart.png`).
-- **Curated Benchmark Suite:** Automated verification across 15 curated benchmark queries with known citations and refusal assertions.
+### 4. Multi-Page Streamlit Interface
+- `app.py`: Home overview, student profile selector, study streak, and learning snapshot.
+- `pages/1_Upload.py`: Document upload (PDF, PPTX, DOCX, TXT) and YouTube lecture ingestion.
+- `pages/2_Chat.py`: Source-grounded AI Tutor with citation chips and source receipt viewer.
+- `pages/3_Quiz.py`: Adaptive practice quiz with two-step LLM verification, deduplication, and BKT updates.
+- `pages/4_Dashboard.py`: Mastery breakdown, weak-concept alerts, simulated student learning curve (`simulation_chart.png` / `simulation_results.csv`), and assessment log.
+- `pages/5_Knowledge_Base.py`: Course topic hierarchy (`topic_tree.json`), prerequisite graph, and Supabase chunk explorer.
 
 ---
 
-## ⚡ Quickstart & Installation
+## Quickstart & Installation
 
 ```bash
 # 1. Clone repository
@@ -102,22 +98,34 @@ git clone https://github.com/mustafa64-stack/track-d-py.git
 cd track-d-py
 
 # 2. Set up virtual environment
-python3 -m venv venv
+python -m venv venv
+# On Linux/macOS:
 source venv/bin/activate
+# On Windows (PowerShell):
+.\venv\Scripts\Activate.ps1
+
+# 3. Install dependencies
 pip install -r requirements.txt
 
-# 3. Configure environment variables (.env)
+# 4. Configure environment variables
 cp .env.example .env
-# Fill in your GEMINI_API_KEY, SUPABASE_URL, and SUPABASE_KEY
+# Set GEMINI_API_KEY, SUPABASE_URL, and SUPABASE_KEY in .env
 
-# 4. Launch Application
+# 5. Initialize Supabase schema
+# Run schema.sql in your Supabase SQL editor to create tables and match_chunks()
+
+# 6. Launch application
 streamlit run app.py
 ```
+
 Open `http://localhost:8501` in your browser.
 
 ---
 
-## 👤 Author
-- **Mustafa** ([mustafa64-stack](https://github.com/mustafa64-stack))
+## Running Tests
 
-*Track D: Personalized Tutoring & Adaptive Learning — Multimodal AI Hackathon 2026*
+```bash
+pytest
+```
+
+Offline unit tests cover BKT updates (`test_bkt.py`), the learner loop (`test_learner_loop.py`), question deduplication (`test_question_deduplicator.py`), and the assessment pipeline (`test_assessment_pipeline.py`, `test_pipeline_offline.py`). Live API scripts such as `test_gemini.py` and `test_supabase_connection.py` require valid credentials in `.env`.

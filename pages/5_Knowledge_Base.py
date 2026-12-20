@@ -48,17 +48,20 @@ if tree_path.exists():
 
 @st.cache_data(ttl=300)
 def fetch_supabase_chunks():
+    if not SUPABASE_URL or not SUPABASE_KEY:
+        return [], "Supabase credentials (SUPABASE_URL / SUPABASE_KEY) are not configured."
     try:
         sb = create_client(SUPABASE_URL, SUPABASE_KEY)
         res = sb.table("chunks").select(
             "id, source_id, modality, text, page, slide, start_sec, end_sec, topic_id, image_ref"
         ).order("id").execute()
-        return res.data or []
+        return (res.data or []), None
     except Exception as e:
-        print("Supabase fetch error:", e)
-        return []
+        return [], f"Failed to fetch chunks from Supabase: {e}"
 
-supabase_chunks = fetch_supabase_chunks()
+supabase_chunks, supabase_error = fetch_supabase_chunks()
+if supabase_error:
+    st.warning(supabase_error)
 
 # Merge in-session uploaded document chunks
 session_docs = st.session_state.get("uploaded_materials", [])
@@ -70,15 +73,16 @@ session_docs = st.session_state.get("uploaded_materials", [])
 m1, m2, m3, m4 = st.columns(4)
 
 with m1:
-    st.metric("Course Topics", len(topics_data) or 38)
+    st.metric("Course Topics", len(topics_data))
 with m2:
     prereq_count = sum(len(t.get("prerequisites", [])) for t in topics_data)
-    st.metric("Prerequisite Graph Edges", prereq_count or 27)
+    st.metric("Prerequisite Graph Edges", prereq_count)
 with m3:
-    st.metric("Indexed Chunks in Supabase", len(supabase_chunks) or 67)
+    st.metric("Indexed Chunks in Supabase", len(supabase_chunks))
 with m4:
-    modalities = {c.get("modality") for c in supabase_chunks if c.get("modality")}
-    st.metric("Active Modalities", f"{len(modalities)} (PDF, Slide, YT, Img)")
+    modalities = sorted({c.get("modality") for c in supabase_chunks if c.get("modality")})
+    mod_label = f"{len(modalities)} ({', '.join(modalities)})" if modalities else "0"
+    st.metric("Active Modalities", mod_label)
 
 st.divider()
 
@@ -147,7 +151,7 @@ with tab_chunks:
         sq = source_search.lower()
         visible = [c for c in visible if sq in c.get("text", "").lower()]
 
-    st.caption(f"Displaying {len(visible)} chunks")
+    st.caption(f"Displaying {min(len(visible), 30)} of {len(visible)} matching chunks")
 
     for chunk in visible[:30]:
         mod = chunk.get("modality", "text")

@@ -1,6 +1,7 @@
 import sys
 import os
 import json
+from html import escape
 from pathlib import Path
 import streamlit as st
 
@@ -11,7 +12,7 @@ if str(root_path) not in sys.path:
 from study_data import init_session_state, calculate_dashboard_metrics
 
 try:
-    from learner_loop import load_state, build_report, WEAK
+    from learner_loop import load_state, build_report, WEAK, sanitize_student_id
     HAS_LEARNER_LOOP = True
 except Exception:
     HAS_LEARNER_LOOP = False
@@ -25,7 +26,8 @@ st.set_page_config(
 init_session_state()
 
 student = st.session_state.get("student_name", "Student").strip() or "Student"
-learner_state = load_state(student) if HAS_LEARNER_LOOP else {}
+student_id = sanitize_student_id(student) if HAS_LEARNER_LOOP else "student"
+learner_state = load_state(student_id) if HAS_LEARNER_LOOP else {}
 
 # Safely load dashboard metrics
 metrics = calculate_dashboard_metrics() or {}
@@ -48,26 +50,7 @@ st.markdown("""
 <style>
 .dashboard-title {
     font-size: 2.2rem;
-    font-weight: 700;
-    color: var(--text-color) !important;
     margin-bottom: 0.2rem;
-}
-.tag-pill {
-    background: rgba(239, 68, 68, 0.15) !important;
-    color: #ef4444 !important;
-    padding: 4px 10px;
-    border-radius: 6px;
-    font-size: 0.85rem;
-    font-weight: 600;
-    border: 1px solid rgba(239, 68, 68, 0.3) !important;
-}
-.weak-alert-box {
-    background: rgba(239, 68, 68, 0.12) !important;
-    border: 1px solid rgba(239, 68, 68, 0.35) !important;
-    border-radius: 12px;
-    padding: 16px;
-    margin-bottom: 1rem;
-    color: var(--text-color) !important;
 }
 </style>
 """, unsafe_allow_html=True)
@@ -81,11 +64,11 @@ st.divider()
 c1, c2, c3, c4 = st.columns(4)
 
 with c1:
-    st.metric(label="📚 Grounded Materials", value=f"{materials_count} Docs + 67 Chunks")
+    st.metric(label="📚 Grounded Materials", value=f"{materials_count} Docs")
 with c2:
     st.metric(label="📝 Assessments Taken", value=quizzes_count)
 with c3:
-    st.metric(label="🎯 Latent Mastery (BKT)", value=f"{avg_mastery}%", delta=f"+{avg_mastery}%" if avg_mastery > 0 else None)
+    st.metric(label="🎯 Latent Mastery (BKT)", value=f"{avg_mastery}%")
 with c4:
     st.metric(label="🔥 Active Study Streak", value=f"{streak_days} Days")
 
@@ -125,7 +108,8 @@ with col_insights:
         """, unsafe_allow_html=True)
 
         for topic in weak_topics[:5]:
-            st.markdown(f"• <span class='tag-pill'>{topic}</span>", unsafe_allow_html=True)
+            safe_topic = escape(str(topic))
+            st.markdown(f"• <span class='tag-pill'>{safe_topic}</span>", unsafe_allow_html=True)
         st.write("")
 
         if st.button("💬 Ask Tutor to Explain Weak Areas", use_container_width=True):
@@ -137,7 +121,7 @@ with col_insights:
 
 st.divider()
 
-# --- Simulation & System Evaluation (Hackathon Rubric) ---
+# --- Simulation & System Evaluation ---
 st.subheader("📈 System Evaluation: Empirical Learning Curve (Simulated Students)")
 st.caption("Demonstrating measured personalization and zero question-repetition over 5 consecutive sessions:")
 

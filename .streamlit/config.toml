@@ -8,11 +8,11 @@ font = "sans serif"
 
 [server]
 headless = true
-enableCORS = false
-enableXsrfProtection = false
+enableCORS = true
+enableXsrfProtection = true
 maxUploadSize = 50
 runOnSave = false
 
 [client]
 toolbarMode = "minimal"
-showErrorDetails = true
+showErrorDetails = false

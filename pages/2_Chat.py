@@ -307,8 +307,9 @@ if prompt and str(prompt).strip():
         with st.spinner("🤖 Searching multimodal course materials in Supabase & synthesizing cited answer..."):
             answer = ""
             citations = []
+            retrieval_error = None
 
-            # 1. Primary: Use Member A's Supabase Vector Search & Grounded Tutor Engine
+            # 1. Primary: Use Supabase Vector Search & Grounded Tutor Engine
             if HAS_RETRIEVAL_ENGINE:
                 try:
                     # Pass previous conversation context (excluding the new prompt)
@@ -317,10 +318,13 @@ if prompt and str(prompt).strip():
                         for m in st.session_state["chat_messages"][:-1][-4:]
                     ]
                     ans, cits, _ = ask_tutor(user_question=prompt, chat_history=prev_turns)
-                    if ans and not ans.startswith("Error generating answer"):
+                    if ans and ans.startswith("Error generating answer"):
+                        retrieval_error = ans
+                    elif ans:
                         answer = ans
                         citations = cits
                 except Exception as e:
+                    retrieval_error = f"Retrieval engine error: {e}"
                     print("Retrieval engine error:", e)
 
             # 2. Fallback: Use in-session uploaded documents if retrieval engine didn't match
@@ -332,7 +336,9 @@ if prompt and str(prompt).strip():
                     study_material = "\n\n---\n\n".join(context_parts)
                     try:
                         fallback_answer = generate_tutor_answer(question=prompt, study_material=study_material)
-                        if fallback_answer and "not found" not in fallback_answer.lower():
+                        if fallback_answer and "temporarily unavailable" in fallback_answer.lower():
+                            retrieval_error = retrieval_error or fallback_answer
+                        elif fallback_answer and "not found" not in fallback_answer.lower():
                             answer = fallback_answer
                             citations = [
                                 {
@@ -345,9 +351,14 @@ if prompt and str(prompt).strip():
                                 for m in matches
                             ]
                     except Exception as fb_err:
+                        retrieval_error = retrieval_error or f"Fallback tutor error: {fb_err}"
                         print("Fallback answer error:", fb_err)
 
-            if not answer:
+            if not answer and retrieval_error:
+                st.error(f"⚠️ {retrieval_error}")
+                answer = "Unable to generate a response right now due to a retrieval or LLM service error. Please check your configuration and try again."
+                citations = []
+            elif not answer:
                 answer = "I cannot answer this. This concept is not covered in your uploaded course materials."
                 citations = []
 

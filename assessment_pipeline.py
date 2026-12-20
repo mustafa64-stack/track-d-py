@@ -4,6 +4,7 @@ import os
 
 from dotenv import load_dotenv
 
+from config import EMBEDDING_DIM, GEMINI_EMBEDDING_MODEL
 from question_generator import generate_questions
 from question_verifier import verify_question
 from question_deduplicator import (
@@ -13,7 +14,7 @@ from question_deduplicator import (
 
 load_dotenv()
 
-EMBED_MODEL = "gemini-embedding-001"   # change if this model is unavailable for you
+EMBED_MODEL = GEMINI_EMBEDDING_MODEL   # change if this model is unavailable for you
 SIMILARITY_THRESHOLD = 0.85
 NUMERIC_REL_TOL = 1e-2
 
@@ -61,12 +62,17 @@ def _cosine(a, b) -> float:
 
 def _embed_texts(texts):
     from google import genai
+    from google.genai import types
 
     key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     if not key:
         raise RuntimeError("No Gemini API key found in environment.")
     client = genai.Client(api_key=key)
-    response = client.models.embed_content(model=EMBED_MODEL, contents=texts)
+    response = client.models.embed_content(
+        model=EMBED_MODEL,
+        contents=texts,
+        config=types.EmbedContentConfig(output_dimensionality=EMBEDDING_DIM),
+    )
     return [list(e.values) for e in response.embeddings]
 
 

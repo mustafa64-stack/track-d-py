@@ -17,11 +17,21 @@ from config import (
 )
 
 load_dotenv()
-supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
-client = genai.Client(
-    api_key=GEMINI_API_KEY,
-    http_options=types.HttpOptions(timeout=60000)
-)
+
+
+def get_supabase_client() -> Client:
+    if not SUPABASE_URL or not SUPABASE_KEY:
+        raise RuntimeError("SUPABASE_URL and SUPABASE_KEY must be set.")
+    return create_client(SUPABASE_URL, SUPABASE_KEY)
+
+
+def get_gemini_client():
+    if not GEMINI_API_KEY:
+        raise RuntimeError("GEMINI_API_KEY must be set.")
+    return genai.Client(
+        api_key=GEMINI_API_KEY,
+        http_options=types.HttpOptions(timeout=60000)
+    )
 
 
 def seconds_to_str(seconds: float) -> str:
@@ -98,7 +108,8 @@ def enrich_chunks_with_metadata(match_records: List[dict]) -> List[dict]:
     sim_scores = {m["id"]: m.get("similarity", 0.0) for m in match_records}
 
     try:
-        res = supabase.table("chunks").select(
+        sb = get_supabase_client()
+        res = sb.table("chunks").select(
             "id, source_id, modality, text, page, slide, start_sec, end_sec, topic_id, image_ref"
         ).in_("id", chunk_ids).execute()
         
@@ -122,6 +133,8 @@ def retrieve_chunks(
     filter_topic_id: Optional[str] = None
 ) -> List[dict]:
     """Embed question and search Supabase vector store."""
+    client = get_gemini_client()
+    sb = get_supabase_client()
     resp = client.models.embed_content(
         model=GEMINI_EMBEDDING_MODEL,
         contents=query,
@@ -138,11 +151,11 @@ def retrieve_chunks(
         params["filter_topic_id"] = filter_topic_id
 
     try:
-        rpc_res = supabase.rpc("match_chunks", params).execute()
+        rpc_res = sb.rpc("match_chunks", params).execute()
         raw_matches = rpc_res.data or []
     except Exception:
         params.pop("filter_topic_id", None)
-        rpc_res = supabase.rpc("match_chunks", params).execute()
+        rpc_res = sb.rpc("match_chunks", params).execute()
         raw_matches = rpc_res.data or []
 
     return enrich_chunks_with_metadata(raw_matches)
@@ -225,6 +238,7 @@ Grounded Explanation:"""
         if alt not in candidate_models:
             candidate_models.append(alt)
 
+    client = get_gemini_client()
     answer = None
     last_err = None
     for m in candidate_models:
@@ -252,8 +266,9 @@ Grounded Explanation:"""
 
 
 def get_chunks_for_topic(topic_id: str, limit: int = 5) -> List[dict]:
-    """Fetch source chunks for a specific topic so Member B can generate weak-topic questions."""
-    res = supabase.table("chunks").select(
+    """Fetch source chunks for a specific topic for adaptive weak-topic question generation."""
+    sb = get_supabase_client()
+    res = sb.table("chunks").select(
         "id, source_id, modality, text, page, slide, start_sec, end_sec, topic_id, image_ref"
     ).eq("topic_id", topic_id).limit(limit).execute()
     return res.data or []
@@ -261,5 +276,6 @@ def get_chunks_for_topic(topic_id: str, limit: int = 5) -> List[dict]:
 
 def get_all_topics() -> List[dict]:
     """List all registered topics in the database."""
-    res = supabase.table("topics").select("*").execute()
+    sb = get_supabase_client()
+    res = sb.table("topics").select("*").execute()
     return res.data or []

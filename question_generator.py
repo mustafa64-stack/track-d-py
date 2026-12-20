@@ -14,19 +14,20 @@ load_dotenv()
 
 from google.genai import types
 
-API_KEY = os.getenv("GEMINI_API_KEY")
-
-if not API_KEY:
-    raise RuntimeError(
-        "GEMINI_API_KEY was not found. Check your .env file."
-    )
-
-client = genai.Client(
-    api_key=API_KEY,
-    http_options=types.HttpOptions(timeout=60000)
-)
 MODEL = os.getenv("GEMINI_FLASH_MODEL", "gemini-flash-lite-latest")
 PROMPT_PATH = Path(__file__).parent / "question_generation_prompt.txt"
+
+
+def _get_client():
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError(
+            "GEMINI_API_KEY was not found. Check your .env file."
+        )
+    return genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(timeout=60000)
+    )
 
 
 def generate_questions(
@@ -74,6 +75,7 @@ ADDITIONAL REQUIREMENTS:
 - Do not invent information absent from the material.
 """
 
+    client = _get_client()
     response = None
 
     # Retry temporary server or rate-limit errors

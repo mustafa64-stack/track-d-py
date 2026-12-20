@@ -1,7 +1,8 @@
-"""Learner loop for Learnova: BKT per topic, saved history, adaptive selection, report."""
+"""Learner loop for StudyX: BKT per topic, saved history, adaptive selection, report."""
 import json
 import math
 import os
+import re
 import time
 from dataclasses import asdict, is_dataclass
 
@@ -17,25 +18,42 @@ def _q(question):
     return asdict(question) if is_dataclass(question) else dict(question)
 
 
+def sanitize_student_id(student_id: str) -> str:
+    """Sanitize a student name/ID into a safe filename stem within STATE_DIR."""
+    raw = str(student_id or "").strip()
+    cleaned = re.sub(r"[^A-Za-z0-9_-]+", "_", raw).strip("._-")
+    return cleaned or "student"
+
+
 def new_state(student_id):
-    return {"student_id": student_id, "mastery": {}, "answers": [],
+    safe_id = sanitize_student_id(student_id)
+    return {"student_id": safe_id, "mastery": {}, "answers": [],
             "seen_questions": [], "diagnostic_done": False}
 
 
 def _path(student_id):
-    return os.path.join(STATE_DIR, f"{student_id}.json")
+    safe_id = sanitize_student_id(student_id)
+    base_dir = os.path.abspath(STATE_DIR)
+    target = os.path.abspath(os.path.join(base_dir, f"{safe_id}.json"))
+    if os.path.commonpath([base_dir, target]) != base_dir:
+        raise ValueError("Invalid student identifier.")
+    return target
 
 
 def load_state(student_id):
-    if os.path.exists(_path(student_id)):
-        with open(_path(student_id), encoding="utf-8") as f:
+    safe_id = sanitize_student_id(student_id)
+    path = _path(safe_id)
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
-    return new_state(student_id)
+    return new_state(safe_id)
 
 
 def save_state(state):
     os.makedirs(STATE_DIR, exist_ok=True)
-    with open(_path(state["student_id"]), "w", encoding="utf-8") as f:
+    safe_id = sanitize_student_id(state.get("student_id", ""))
+    state["student_id"] = safe_id
+    with open(_path(safe_id), "w", encoding="utf-8") as f:
         json.dump(state, f, indent=2)
 
 

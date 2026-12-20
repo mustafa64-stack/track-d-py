@@ -8,11 +8,11 @@ create extension if not exists vector;
 create table if not exists sources (
     id text primary key,
     title text not null,
-    modality text not null check (modality in ('pdf', 'slide', 'youtube', 'image', 'other')),
+    modality text not null check (modality in ('pdf', 'slide', 'youtube', 'image', 'text', 'other')),
     created_at timestamptz default now()
 );
 
--- Concept topics extracted from course chunks (used by Member B's BKT model)
+-- Concept topics extracted from course chunks (used by the BKT learner model)
 create table if not exists topics (
     id text primary key,
     name text not null,
@@ -31,7 +31,7 @@ create table if not exists prerequisites (
 create table if not exists chunks (
     id text primary key,
     source_id text references sources(id) on delete cascade,
-    modality text not null check (modality in ('pdf', 'slide', 'youtube', 'image', 'text')),
+    modality text not null check (modality in ('pdf', 'slide', 'youtube', 'image', 'text', 'other')),
     text text not null,
     page integer,
     slide integer,
@@ -39,7 +39,7 @@ create table if not exists chunks (
     end_sec numeric,
     topic_id text references topics(id) on delete set null,
     image_ref text,
-    embedding vector(1000), -- Gemini text-embedding-001 output
+    embedding vector(1000), -- Gemini gemini-embedding-001 output
     created_at timestamptz default now()
 );
 
@@ -55,7 +55,7 @@ on chunks using hnsw (embedding vector_cosine_ops);
 -- Main similarity search function called by retrieval_engine.py
 create or replace function match_chunks (
     query_embedding vector(1000),
-    match_threshold float default 0.35,
+    match_threshold float default 0.40,
     match_count int default 6,
     filter_topic_id text default null
 )

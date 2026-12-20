@@ -1,6 +1,7 @@
 import os
 import sys
 import random
+from html import escape
 from pathlib import Path
 from datetime import datetime
 import streamlit as st
@@ -13,14 +14,34 @@ from study_data import init_session_state, AVAILABLE_TOPICS, QUESTION_BANK
 from gemini_helper import generate_quiz_questions
 
 try:
+    from learner_loop import (
+        load_state,
+        save_state,
+        record_answer,
+        get_mastery,
+        difficulty_for,
+        sanitize_student_id,
+    )
+    HAS_LEARNER_LOOP = True
+except Exception as e:
+    HAS_LEARNER_LOOP = False
+    print("Learner loop import warning:", e)
+
+try:
     from retrieval_engine import get_all_topics, get_chunks_for_topic, retrieve_chunks
-    from learner_loop import load_state, save_state, record_answer, get_mastery, difficulty_for
+    HAS_RETRIEVAL = True
+except Exception as e:
+    HAS_RETRIEVAL = False
+    print("Retrieval engine import warning:", e)
+
+try:
     from question_generator import generate_questions
     from question_verifier import verify_question
-    HAS_MEMBER_B = True
+    from question_deduplicator import deduplicate_questions
+    HAS_ASSESSMENT_PIPELINE = True
 except Exception as e:
-    HAS_MEMBER_B = False
-    print("Member B import warning:", e)
+    HAS_ASSESSMENT_PIPELINE = False
+    print("Assessment pipeline import warning:", e)
 
 st.set_page_config(
     page_title="Adaptive Practice Quiz | StudyX",
@@ -31,7 +52,8 @@ st.set_page_config(
 init_session_state()
 
 student_name = st.session_state.get("student_name", "Student").strip() or "Student"
-learner_state = load_state(student_name) if HAS_MEMBER_B else {}
+student_id = sanitize_student_id(student_name) if HAS_LEARNER_LOOP else "student"
+learner_state = load_state(student_id) if HAS_LEARNER_LOOP else {}
 
 # Session state defaults
 defaults = {
@@ -99,7 +121,7 @@ def get_fallback_questions(topic, count):
 registered_topics = []
 topic_name_to_id = {}
 
-if HAS_MEMBER_B:
+if HAS_RETRIEVAL:
     try:
         db_topics = get_all_topics()
         for t in db_topics:
@@ -122,8 +144,8 @@ with c1:
     selected_topic_id = topic_name_to_id.get(selected_topic_name, selected_topic_name.lower().replace(" ", "_"))
 
 # Check student's current BKT mastery
-current_mastery = get_mastery(learner_state, selected_topic_id) if HAS_MEMBER_B else 0.3
-recommended_diff = difficulty_for(current_mastery).capitalize() if HAS_MEMBER_B else "Easy"
+current_mastery = get_mastery(learner_state, selected_topic_id) if HAS_LEARNER_LOOP else 0.3
+recommended_diff = difficulty_for(current_mastery).capitalize() if HAS_LEARNER_LOOP else "Easy"
 
 with c2:
     selected_diff = st.selectbox(
@@ -136,15 +158,12 @@ with c3:
     num_questions = st.number_input("Question Count", min_value=1, max_value=10, value=3, step=1)
 
 # Display current mastery banner
-if HAS_MEMBER_B:
+if HAS_LEARNER_LOOP:
     st.info(f"Student: **{student_name}** • Current BKT Mastery on *{selected_topic_name}*: **{current_mastery*100:.1f}%** (Recommended difficulty: **{recommended_diff}**)")
 
 def is_substantive_chunk(c):
     """Filters out Table of Contents, indices, and frontmatter chunks."""
     text = c.get("text", "")
-    page = c.get("page")
-    if c.get("modality") == "pdf" and page is not None and int(page) <= 10:
-        return False
     if "CONTENTS" in text or "Table of Contents" in text or ". . . ." in text or "......" in text:
         return False
     if len(text.strip()) < 50:
@@ -158,7 +177,7 @@ if st.button("🚀 Generate Adaptive Quiz", type="primary"):
     with st.spinner("Generating source-grounded questions with two-step LLM verification..."):
         # 1. Attempt generation from Supabase chunks for this topic
         context_chunks = []
-        if HAS_MEMBER_B:
+        if HAS_RETRIEVAL:
             try:
                 chunks = get_chunks_for_topic(selected_topic_id, limit=5)
                 if not chunks:
@@ -180,7 +199,10 @@ if st.button("🚀 Generate Adaptive Quiz", type="primary"):
 
         if study_text:
             try:
-                # Use Member B's generator
+                if not HAS_ASSESSMENT_PIPELINE:
+                    raise RuntimeError("Assessment pipeline is unavailable.")
+
+                # Two-step generation + verification + deduplication
                 raw_qs = generate_questions(
                     context=study_text[:8000],
                     topic=selected_topic_name,
@@ -190,13 +212,23 @@ if st.button("🚀 Generate Adaptive Quiz", type="primary"):
                     count=int(num_questions)
                 )
                 bad_phrases = [
-                    "which section", "what is the title", "which appendix", "table of contents",
-                    "according to the contents", "chapter 13", "section 13", "title of section",
-                    "listed under chapter", "follows the stefan-boltzmann"
+                    "which section", "what is the title", "which appendix",
+                    "table of contents", "according to the contents",
+                    "title of section",
                 ]
-                for q in raw_qs:
-                    stem_lower = q.get("stem", "").lower()
-                    if any(bp in stem_lower for bp in bad_phrases):
+                filtered_qs = [
+                    q for q in raw_qs
+                    if not any(bp in q.get("stem", "").lower() for bp in bad_phrases)
+                ]
+                unique_qs, _ = deduplicate_questions(filtered_qs)
+
+                for q in unique_qs:
+                    verification = verify_question(
+                        question=q,
+                        context=study_text[:8000],
+                        source_ref=q.get("source_ref", selected_topic_name),
+                    )
+                    if not (verification.get("correct") and verification.get("source_supported")):
                         continue
                     questions.append({
                         "question": q["stem"],
@@ -259,7 +291,7 @@ if questions:
     with st.form("quiz_form"):
         user_answers = {}
         for index, question in enumerate(questions):
-            q_text = question.get("question", "")
+            q_text = escape(str(question.get("question", "")))
             st.markdown(f"""
             <div style="background: var(--secondary-background-color); border: 1px solid rgba(148, 163, 184, 0.2); border-radius: 12px; padding: 16px 20px; margin-top: 14px; margin-bottom: 8px;">
                 <span style="font-size: 0.8rem; font-weight: 700; color: #818cf8; text-transform: uppercase; letter-spacing: 0.05em;">Question {index + 1} of {len(questions)}</span>
@@ -277,74 +309,78 @@ if questions:
         submitted = st.form_submit_button("Submit Assessment & Update Mastery", type="primary", use_container_width=True)
 
     if submitted:
-        st.session_state["quiz_answers"] = user_answers
-        score = 0
-        total = len(questions)
-        weak_concepts = []
-        detailed_results = []
+        if any(user_answers.get(index) is None for index in range(len(questions))):
+            st.warning("Please select an answer for every question before submitting.")
+        else:
+            st.session_state["quiz_answers"] = user_answers
+            quiz_topic_id = st.session_state.get("quiz_topic_id") or selected_topic_id
+            score = 0
+            total = len(questions)
+            weak_concepts = []
+            detailed_results = []
 
-        for index, question in enumerate(questions):
-            correct_answer = question.get("answer", "")
-            user_answer = user_answers.get(index)
-            is_correct = bool(
-                user_answer and str(user_answer).strip().casefold() == str(correct_answer).strip().casefold()
-            )
-            if is_correct:
-                score += 1
-            else:
-                weak_concepts.append(st.session_state.get("quiz_topic", "Concept"))
-
-            bkt_info = None
-            if HAS_MEMBER_B:
-                bkt_res = record_answer(
-                    state=learner_state,
-                    question={
-                        "topic_id": question.get("topic_id", selected_topic_id),
-                        "stem": question.get("question"),
-                        "answer": correct_answer,
-                        "difficulty": st.session_state.get("quiz_difficulty", "easy").lower(),
-                        "source_ref": question.get("source_ref", "")
-                    },
-                    selected=user_answer or "",
-                    correct=is_correct
+            for index, question in enumerate(questions):
+                correct_answer = question.get("answer", "")
+                user_answer = user_answers.get(index)
+                is_correct = bool(
+                    user_answer and str(user_answer).strip().casefold() == str(correct_answer).strip().casefold()
                 )
-                bkt_info = bkt_res
+                if is_correct:
+                    score += 1
+                else:
+                    weak_concepts.append(st.session_state.get("quiz_topic", "Concept"))
 
-            detailed_results.append({
-                "question": question.get("question"),
-                "options": question.get("options", []),
-                "user_answer": user_answer,
-                "correct_answer": correct_answer,
-                "is_correct": is_correct,
-                "explanation": question.get("explanation", ""),
-                "bkt_info": bkt_info
+                bkt_info = None
+                if HAS_LEARNER_LOOP:
+                    bkt_res = record_answer(
+                        state=learner_state,
+                        question={
+                            "topic_id": question.get("topic_id", quiz_topic_id),
+                            "stem": question.get("question"),
+                            "answer": correct_answer,
+                            "difficulty": st.session_state.get("quiz_difficulty", "easy").lower(),
+                            "source_ref": question.get("source_ref", "")
+                        },
+                        selected=user_answer or "",
+                        correct=is_correct
+                    )
+                    bkt_info = bkt_res
+
+                detailed_results.append({
+                    "question": question.get("question"),
+                    "options": question.get("options", []),
+                    "user_answer": user_answer,
+                    "correct_answer": correct_answer,
+                    "is_correct": is_correct,
+                    "explanation": question.get("explanation", ""),
+                    "bkt_info": bkt_info
+                })
+
+            if HAS_LEARNER_LOOP:
+                save_state(learner_state)
+
+            percentage = (score / total * 100) if total else 0
+            if "quiz_history" not in st.session_state:
+                st.session_state["quiz_history"] = []
+
+            st.session_state["quiz_history"].append({
+                "date": datetime.now().strftime("%Y-%m-%d"),
+                "topic": st.session_state.get("quiz_topic", "General"),
+                "score": score,
+                "total": total,
+                "percentage": round(percentage),
+                "difficulty": st.session_state.get("quiz_difficulty", "Medium"),
+                "weak_concepts": list(set(weak_concepts))
             })
 
-        if HAS_MEMBER_B:
-            save_state(learner_state)
-
-        percentage = (score / total * 100) if total else 0
-        if "quiz_history" not in st.session_state:
-            st.session_state["quiz_history"] = []
-
-        st.session_state["quiz_history"].append({
-            "date": datetime.now().strftime("%Y-%m-%d"),
-            "topic": st.session_state.get("quiz_topic", "General"),
-            "score": score,
-            "total": total,
-            "percentage": round(percentage),
-            "difficulty": st.session_state.get("quiz_difficulty", "Medium"),
-            "weak_concepts": list(set(weak_concepts))
-        })
-
-        st.session_state["quiz_results_data"] = {
-            "score": score,
-            "total": total,
-            "percentage": percentage,
-            "detailed_results": detailed_results,
-            "topic_mastery": get_mastery(learner_state, selected_topic_id) if HAS_MEMBER_B else percentage / 100
-        }
-        st.session_state["quiz_submitted"] = True
+            st.session_state["quiz_results_data"] = {
+                "score": score,
+                "total": total,
+                "percentage": percentage,
+                "detailed_results": detailed_results,
+                "topic_mastery": get_mastery(learner_state, quiz_topic_id) if HAS_LEARNER_LOOP else percentage / 100
+            }
+            st.session_state["quiz_submitted"] = True
 
     if st.session_state.get("quiz_submitted") and st.session_state.get("quiz_results_data"):
         res = st.session_state["quiz_results_data"]

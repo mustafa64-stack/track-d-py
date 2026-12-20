@@ -34,21 +34,17 @@ student_name = st.session_state.get("student_name", "Student").strip()
 if not student_name:
     student_name = "Student"
 
-# --- Custom styling ---
+# --- Page-specific styling (base theme is injected by study_data.apply_custom_theme) ---
 st.markdown("""
 <style>
 .main-title {
     text-align: center;
     font-size: 2.5rem;
-    font-weight: 800;
     margin-bottom: 0.2rem;
-    color: var(--text-color) !important;
 }
 .subtitle {
     text-align: center;
     font-size: 1.15rem;
-    color: var(--text-color) !important;
-    opacity: 0.85;
     margin-bottom: 1.8rem;
 }
 .welcome-hero {
@@ -64,47 +60,20 @@ st.markdown("""
     color: #ffffff !important;
 }
 .feature-card {
-    padding: 22px;
-    border-radius: 14px;
     min-height: 180px;
     margin-bottom: 1rem;
-    background: var(--secondary-background-color) !important;
-    border: 1px solid rgba(148, 163, 184, 0.22) !important;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-.feature-card:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
-}
-.feature-card h4 {
-    color: var(--text-color) !important;
-    margin-top: 0;
-}
-.feature-card p {
-    color: var(--text-color) !important;
-    opacity: 0.85;
-    font-size: 0.95rem;
 }
 .card-upload {
-    border-left: 5px solid #ec4899;
+    border-left: 5px solid #ec4899 !important;
 }
 .card-chat {
-    border-left: 5px solid #3b82f6;
+    border-left: 5px solid #3b82f6 !important;
 }
 .card-quiz {
-    border-left: 5px solid #f59e0b;
+    border-left: 5px solid #f59e0b !important;
 }
 .card-dash {
-    border-left: 5px solid #10b981;
-}
-.tip-callout {
-    padding: 16px 20px;
-    border-radius: 12px;
-    background: var(--secondary-background-color) !important;
-    border-left: 4px solid #6366f1;
-    color: var(--text-color) !important;
-    margin: 1.5rem 0;
+    border-left: 5px solid #10b981 !important;
 }
 </style>
 """, unsafe_allow_html=True)

@@ -47,6 +47,7 @@ class TestAssessmentPipeline(unittest.TestCase):
             question_type="MCQ",
             difficulty="easy",
             count=1,
+            embed_fn=lambda texts: [[1.0, 0.0] for _ in texts],
         )
 
         self.assertEqual(len(result["questions"]), 1)

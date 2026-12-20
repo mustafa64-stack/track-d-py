@@ -401,11 +401,11 @@ def apply_custom_theme():
         color: var(--text-color) !important;
     }
 
-    /* Form containers: dark mode sleek styling */
+    /* Form containers: adaptive theme styling */
     [data-testid="stForm"] {
-        border: 1px solid rgba(148, 163, 184, 0.18) !important;
+        border: 1px solid rgba(148, 163, 184, 0.22) !important;
         border-radius: 16px !important;
-        background: rgba(26, 31, 44, 0.6) !important;
+        background: var(--secondary-background-color) !important;
         padding: 24px !important;
     }
 
@@ -425,11 +425,68 @@ def apply_custom_theme():
     """, unsafe_allow_html=True)
 
 
+DEFAULT_SAMPLE_MATERIALS = [
+    {
+        "id": "pdf_001",
+        "name": "Physics_of_Light_and_Optics_Textbook.pdf",
+        "size_kb": 8677,
+        "upload_time": "Pre-Ingested",
+        "topic": "Physics of Light and Optics",
+        "tag": "Textbook",
+        "modality": "pdf",
+        "page_count": 50,
+        "extracted_text": "Physics of Light and Optics by Justin Peatross and Michael Ware. Covers electromagnetic phenomena, wave equations, reflection, refraction, polarization, and Fourier optics.",
+        "page_records": [{"page_number": i, "text": f"Chapter content for page {i}"} for i in range(1, 51)],
+        "file_bytes": None,
+        "status": "Indexed in Supabase pgvector"
+    },
+    {
+        "id": "slides_001",
+        "name": "Optics_Lecture_Slides.pptx",
+        "size_kb": 37,
+        "upload_time": "Pre-Ingested",
+        "topic": "Wave Optics & Huygens Principle",
+        "tag": "Lecture Slides",
+        "modality": "slide",
+        "page_count": 10,
+        "extracted_text": "Lecture 1 to 10 slide cards covering Snell's law, Fermat's principle, Brewster's angle, and Huygens' principle.",
+        "page_records": [{"page_number": i, "text": f"Slide {i} card preview and notes"} for i in range(1, 11)],
+        "file_bytes": None,
+        "status": "Indexed in Supabase pgvector"
+    },
+    {
+        "id": "yt_fD1544bM_c4",
+        "name": "Optics Lecture: Reflection, Snell's Law & Wave Theory (fD1544bM_c4)",
+        "size_kb": 0,
+        "upload_time": "Pre-Ingested",
+        "topic": "Electromagnetic Waves",
+        "tag": "Video Lecture",
+        "modality": "youtube",
+        "video_id": "fD1544bM_c4",
+        "video_url": "https://www.youtube.com/watch?v=fD1544bM_c4",
+        "page_count": 9,
+        "extracted_text": "Timestamped lecture video transcript covering Snell's Law, Total Internal Reflection, Brewster's angle, and Huygens' principle.",
+        "page_records": [
+            {"page_number": 1, "start_sec": 0, "end_sec": 25, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=0s", "text": "[00:00 - 00:25] Welcome to our lecture on Optics. Fundamental nature of light as an electromagnetic wave."},
+            {"page_number": 2, "start_sec": 25, "end_sec": 55, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=25s", "text": "[00:25 - 00:55] In vacuum, electromagnetic waves travel at universal constant c = 3x10^8 m/s."},
+            {"page_number": 3, "start_sec": 55, "end_sec": 90, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=55s", "text": "[00:55 - 01:30] Boundary between dielectric media: simultaneous reflection and refraction."},
+            {"page_number": 4, "start_sec": 90, "end_sec": 125, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=90s", "text": "[01:30 - 02:05] Law of reflection: angle of incidence equals angle of reflection."},
+            {"page_number": 5, "start_sec": 125, "end_sec": 165, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=125s", "text": "[02:05 - 02:45] Snell's Law: n1*sin(theta1) = n2*sin(theta2), where refractive index is n = c/v."},
+            {"page_number": 6, "start_sec": 165, "end_sec": 210, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=165s", "text": "[02:45 - 03:30] Critical angle condition: theta2 becomes 90 degrees."},
+            {"page_number": 7, "start_sec": 210, "end_sec": 250, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=210s", "text": "[03:30 - 04:10] Total Internal Reflection (TIR): all energy reflected back into denser medium, fiber optics principle."},
+            {"page_number": 8, "start_sec": 250, "end_sec": 295, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=250s", "text": "[04:10 - 04:55] Polarization by reflection at Brewster's angle: reflected light is completely linearly polarized."},
+            {"page_number": 9, "start_sec": 295, "end_sec": 345, "url": "https://www.youtube.com/watch?v=fD1544bM_c4&t=295s", "text": "[04:55 - 05:45] Huygens' Principle: every wavefront point acts as secondary wavelet source."}
+        ],
+        "file_bytes": None,
+        "status": "Deep-Linked & Indexed (9 timestamped chapters in Supabase)"
+    }
+]
+
+
 def init_session_state():
 
     defaults = {
-        "student_name": "Shagun",
-        "uploaded_materials": [],
+        "student_name": "Student",
         "chat_history": [],
         "quiz_history": [],
         "quiz_answers": [],
@@ -439,6 +496,11 @@ def init_session_state():
     for key, default_value in defaults.items():
         if key not in st.session_state:
             st.session_state[key] = default_value
+
+    if "uploaded_materials" not in st.session_state:
+        st.session_state["uploaded_materials"] = [
+            dict(item) for item in DEFAULT_SAMPLE_MATERIALS
+        ]
 
     apply_custom_theme()
 

@@ -14,11 +14,20 @@ from config import (
     SLIDES_DIR
 )
 
-supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
-client = genai.Client(api_key=GEMINI_API_KEY)
-
 SLIDES_FILE = "lecture_slides.pptx"
 SOURCE_ID = "slides_001"
+
+
+def _get_supabase_client() -> Client:
+    if not SUPABASE_URL or not SUPABASE_KEY:
+        raise RuntimeError("SUPABASE_URL and SUPABASE_KEY must be set.")
+    return create_client(SUPABASE_URL, SUPABASE_KEY)
+
+
+def _get_gemini_client():
+    if not GEMINI_API_KEY:
+        raise RuntimeError("GEMINI_API_KEY must be set.")
+    return genai.Client(api_key=GEMINI_API_KEY)
 
 def draw_slide_card(title: str, bullets: list, slide_num: int, output_path: str):
     """Draw a clean slide preview image so the UI can pop it up when clicked."""
@@ -49,6 +58,9 @@ def draw_slide_card(title: str, bullets: list, slide_num: int, output_path: str)
     img.save(output_path)
 
 def ingest_slides():
+    supabase = _get_supabase_client()
+    client = _get_gemini_client()
+
     print("Registering slide deck in Supabase...")
     supabase.table("sources").upsert({
         "id": SOURCE_ID,
